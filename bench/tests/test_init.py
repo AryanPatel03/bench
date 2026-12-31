@@ -22,6 +22,41 @@ from bench.bench import Bench
 TEST_FRAPPE_APP = "frappe_docs"
 
 
+@patch("bench.utils.system.clone_apps_from")
+@patch("bench.bench.Bench")
+class TestInitBackups(unittest.TestCase):
+	def run_init(self, platform, **kwargs):
+		from bench.utils.system import init
+
+		with patch("bench.utils.system.sys") as system:
+			system.platform = platform
+			init("test-bench", clone_from="source", skip_assets=True, **kwargs)
+
+	def test_macos_crontab_denied(self, bench, clone):
+		bench.return_value.setup.backups.side_effect = OSError(
+			"Program Error: /usr/bin/crontab returned 1: crontab: Operation not permitted"
+		)
+		with patch("click.secho") as warn:
+			self.run_init("darwin")
+		self.assertIn("bench setup backups", warn.call_args.args[0])
+		self.assertTrue(warn.call_args.kwargs["err"])
+
+	def test_other_errors_propagate(self, bench, clone):
+		for platform, message in (
+			("linux", "crontab: Operation not permitted"),
+			("darwin", "crontab: No space left on device"),
+			("darwin", "config: Operation not permitted"),
+		):
+			with self.subTest(platform=platform, message=message):
+				bench.return_value.setup.backups.side_effect = OSError(message)
+				with self.assertRaises(OSError):
+					self.run_init(platform)
+
+	def test_skip_backups(self, bench, clone):
+		self.run_init("darwin", no_backups=True)
+		bench.return_value.setup.backups.assert_not_called()
+
+
 class TestBenchInit(TestBenchBase):
 	@patch("bench.bench.use_uv", return_value=True)
 	def test_python_requirements_without_apps(self, _use_uv):

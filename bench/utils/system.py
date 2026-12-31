@@ -7,6 +7,8 @@ import sys
 import tempfile
 
 # imports - module imports
+import click
+
 import bench
 from bench.utils import (
 	exec_cmd,
@@ -113,7 +115,20 @@ def init(
 		build_assets(bench_path=path)
 
 	if not no_backups:
-		bench.setup.backups()
+		try:
+			bench.setup.backups()
+		except OSError as exc:
+			# python-crontab wraps a failed crontab process in a plain OSError.
+			if sys.platform != "darwin" or not (
+				"crontab" in str(exc) and "Operation not permitted" in str(exc)
+			):
+				raise
+			click.secho(
+				"Automatic backups were not scheduled. Check your terminal's Full Disk Access "
+				"settings, then run 'bench setup backups' in the bench directory.",
+				fg="yellow",
+				err=True,
+			)
 
 
 def setup_sudoers(user):
